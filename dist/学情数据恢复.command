@@ -25,32 +25,98 @@ line() { printf '%s\n' "--------------------------------------------------------
 # 所有可能存放学情数据的目录
 candidate_dirs() {
   printf '%s\n' \
+    "$HOME/Library/Safari" \
+    "$HOME/Library/WebKit" \
+    "$HOME/Library/Containers/com.apple.Safari/Data/Library/Safari" \
+    "$HOME/Library/Containers/com.apple.Safari/Data/Library/WebKit"
+  for base in "$HOME/Library/Application Support/Google/Chrome" "$HOME/Library/Application Support/Microsoft Edge"; do
+    [ -d "$base" ] || continue
+    find "$base" -maxdepth 4 -type d \( -name "Local Storage" -o -name "IndexedDB" \) -print 2>/dev/null
+  done
+}
+
+# 只备份真正的存储目录（不要把整个 Safari 历史/缓存都拷进来）
+backup_dirs() {
+  printf '%s\n' \
     "$HOME/Library/Safari/LocalStorage" \
     "$HOME/Library/Safari/Databases" \
     "$HOME/Library/Containers/com.apple.Safari/Data/Library/Safari/LocalStorage" \
     "$HOME/Library/Containers/com.apple.Safari/Data/Library/Safari/Databases"
   for base in "$HOME/Library/Application Support/Google/Chrome" "$HOME/Library/Application Support/Microsoft Edge"; do
     [ -d "$base" ] || continue
-    find "$base" -maxdepth 3 -type d \( -name "Local Storage" -o -name "IndexedDB" \) -print 2>/dev/null
+    find "$base" -maxdepth 4 -type d \( -name "Local Storage" -o -name "IndexedDB" \) -print 2>/dev/null
   done
 }
 
+# 兼容 Safari 的 UTF-16 存储：同时搜索 UTF-8 与 UTF-16LE 的键名
+file_has_key() {
+  perl -0777 -e 'my $d=<>; my $k="xq.state.v4"; my $u=join("",map{"$_\0"}split//,$k); exit((index($d,$k)>=0 || index($d,$u)>=0)?0:1)' "$1" 2>/dev/null
+}
+
+check_safari_access() {
+  if [ -d "$HOME/Library/Safari" ]; then
+    if ! find "$HOME/Library/Safari" -maxdepth 1 -print -quit >/dev/null 2>&1; then
+      say "⚠️ 终端没有权限读取 ~/Library/Safari —— 这种情况下“扫描不到”不代表数据不存在。"
+      say "   请到：系统设置 → 隐私与安全性 → 完全磁盘访问权限 → 添加并勾选「终端」，"
+      say "   然后完全退出终端（⌘Q）再重新运行本脚本。"
+      return 1
+    fi
+  fi
+  return 0
+}
+
 scan_stores() {
-  local dir f hit=0
+  check_safari_access || say "（仍会继续扫描其它位置）"
+  local dir f hit=0 ls=0
   while IFS= read -r dir; do
     [ -d "$dir" ] || continue
     while IFS= read -r -d '' f; do
-      if grep -aq "xq.state.v4" "$f" 2>/dev/null; then
+      case "$f" in *.localstorage) ls=$((ls + 1)) ;; esac
+      if file_has_key "$f"; then
         hit=$((hit + 1))
         say "  [$hit] $f"
         say "      修改时间：$(date -r "$f" '+%Y-%m-%d %H:%M:%S' 2>/dev/null)   大小：$(du -h "$f" 2>/dev/null | cut -f1)"
       fi
-    done < <(find "$dir" -maxdepth 4 -type f \( -name "*.localstorage" -o -name "*.sqlite" -o -name "*.sqlite3" -o -name "*.db" -o -name "*.ldb" -o -name "*.log" \) -print0 2>/dev/null)
+    done < <(find "$dir" -maxdepth 6 -type f -size -80M \( -name "*.localstorage" -o -name "*.sqlite" -o -name "*.sqlite3" -o -name "*.db" -o -name "*.ldb" -o -name "*.log" \) -print0 2>/dev/null)
   done < <(candidate_dirs)
   if [ "$hit" -eq 0 ]; then
     say "  没有找到任何含 xq.state.v4 的数据文件。"
-    say "  说明：这台 Mac 的当前用户目录下，Safari/Chrome/Edge 都没有学情数据。"
+    if [ "$ls" -gt 0 ]; then
+      say "  但发现 $ls 个 Safari .localstorage 文件——说明 Safari 有本地存储，只是里面没有学情数据（可能被清理）。"
+    else
+      say "  连 Safari 的 .localstorage 文件都没有：Safari 可能从未持久化过本地文件的数据，或已被整体清理。"
+    fi
+    say "  可再试：终端执行 tmutil listlocalsnapshots / 看是否有系统快照。"
   fi
+}
+
+find_json_backups() {
+  local base f n=0
+  for base in "$HOME/Downloads" "$HOME/Desktop" "$HOME/Documents" "$HOME/Library/Mobile Documents/com~apple~CloudDocs"; do
+    [ -d "$base" ] || continue
+    while IFS= read -r -d '' f; do
+      if grep -aq '"activeClassId"' "$f" 2>/dev/null; then
+        n=$((n + 1))
+        say "  [$n] $f"
+        say "      修改时间：$(date -r "$f" '+%Y-%m-%d %H:%M:%S' 2>/dev/null)   大小：$(du -h "$f" 2>/dev/null | cut -f1)"
+      fi
+    done < <(find "$base" -maxdepth 5 -type f -size -40M -name "*.json" -print0 2>/dev/null)
+  done
+  if [ "$n" -eq 0 ]; then
+    say "  没有找到导出过的 JSON 备份（学情备份-*.json）。"
+  else
+    say "  找到以上备份：打开新版系统 →【设置 → 导入恢复】选择该文件。"
+  fi
+}
+
+time_machine_info() {
+  say "== Time Machine 备份 =="
+  tmutil listbackups 2>/dev/null | tail -10 || true
+  say ""
+  say "== 本地快照 =="
+  tmutil listlocalsnapshots / 2>/dev/null | tail -10 || true
+  say ""
+  say "若要恢复：退出 Safari → 打开 Time Machine → 进入 ~/Library/Safari → 选丢失前日期 → 恢复 LocalStorage 和 Databases。"
 }
 
 backup_all() {
@@ -73,7 +139,7 @@ backup_all() {
       printf '%s|%s\n' "$dir" "$rel" >> "$manifest"
       n=$((n + 1))
     fi
-  done < <(candidate_dirs)
+  done < <(backup_dirs)
   if [ "$n" -eq 0 ]; then
     say "没有可备份的数据目录。"
     rmdir "$dest" 2>/dev/null
@@ -146,6 +212,8 @@ while true; do
   say "  2) 立即备份 Safari / Chrome / Edge 的学情数据"
   say "  3) 从备份恢复（会先退出 Safari）"
   say "  4) 用 Safari 打开系统"
+  say "  5) 查找导出过的 JSON 备份（Downloads/桌面/文稿/iCloud）"
+  say "  6) 查看 Time Machine / 本地快照"
   say "  0) 退出"
   line
   printf '请选择：'
@@ -155,6 +223,8 @@ while true; do
     2) backup_all ;;
     3) restore_backup ;;
     4) open_app ;;
+    5) find_json_backups ;;
+    6) time_machine_info ;;
     0|'') exit 0 ;;
     *) say "无效选择" ;;
   esac
