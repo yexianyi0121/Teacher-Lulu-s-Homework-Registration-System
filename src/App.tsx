@@ -10,6 +10,7 @@ import type { PosterTarget } from './domain/types';
 import { useInputEngine } from './hooks/useInputEngine';
 import { useAutoSave } from './hooks/useAutoSave';
 import { useDayRollover } from './hooks/useDayRollover';
+import { currentWeek } from './infra/weeklyBackup';
 import { useVoice } from './hooks/useVoice';
 import { rasterizeWithRetry } from './infra/rasterize';
 import { exportAllBlob, exportRawBackup, markBackupDone, readRawStateText } from './infra/backup';
@@ -91,6 +92,37 @@ export function App() {
   const envMismatch = useStore((s) => s.envMismatch);
   const setEnvMismatch = useStore((s) => s.setEnvMismatch);
   const blockedOverwrite = useStore((s) => s.blockedOverwrite);
+  const hasAnyData = useStore(
+    (s) =>
+      s.history.length > 0
+      || s.pointLedger.length > 0
+      || Object.values(s.records).some((r) => Object.keys(r.entries ?? {}).length > 0),
+  );
+
+  // v2.9.0：每周提醒把完整备份保存成文件（浏览器无法静默写盘，给一键保存）
+  const [weeklyFileWeek, setWeeklyFileWeek] = useState(() => {
+    try { return localStorage.getItem('xq.weeklyFileWeek') || ''; } catch { return ''; }
+  });
+  const [weeklySnooze, setWeeklySnooze] = useState(() => {
+    try { return localStorage.getItem('xq.weeklySnoozeWeek') || ''; } catch { return ''; }
+  });
+  const thisWeek = currentWeek();
+  const showWeeklyBar = hasAnyData && weeklyFileWeek !== thisWeek && weeklySnooze !== thisWeek;
+
+  const saveWeeklyFile = () => {
+    const st = useStore.getState();
+    downloadBlob(exportAllBlob(st.exportState()), `学情周备份-${thisWeek}-${todayISO()}.json`);
+    try { localStorage.setItem('xq.weeklyFileWeek', thisWeek); } catch { /* ignore */ }
+    setWeeklyFileWeek(thisWeek);
+    markBackupDone();
+    st.markExported();
+    st.showToast('已保存本周完整备份到下载文件夹', 'ok', 5000);
+  };
+
+  const snoozeWeekly = () => {
+    try { localStorage.setItem('xq.weeklySnoozeWeek', thisWeek); } catch { /* ignore */ }
+    setWeeklySnooze(thisWeek);
+  };
 
   const [stage, setStage] = useState(false);
   const [busy, setBusy] = useState<OutputJob>(null);
@@ -372,6 +404,13 @@ export function App() {
           onSettings={() => setModal('settings')}
           onManual={() => setModal('manual')}
         />
+        {showWeeklyBar ? (
+          <div className="warn-bar" role="status" style={{ background: '#FFF7E6', color: '#8A5B00', borderColor: '#F3D19C' }}>
+            📦 本周的完整备份还没有保存到文件（浏览器数据一旦被清理将无法恢复）。
+            <button type="button" onClick={saveWeeklyFile}>保存本周备份</button>
+            <button type="button" onClick={snoozeWeekly}>本周不再提醒</button>
+          </div>
+        ) : null}
         <ParamsBar />
         <OutputBar
           busy={busy}

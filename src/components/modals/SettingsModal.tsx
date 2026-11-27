@@ -7,7 +7,8 @@ import { APP_CONTACT_EMAIL, APP_CONTACT_MAILTO, APP_NAME, APP_REPO_URL, APP_AUTH
 import { formatDateCN, monthOf, stampForFile, todayISO } from '../../domain/date';
 import { buildSheetTableBlocks, buildSheetTableCsv } from '../../domain/exporter';
 import { downloadBlob, downloadCsv, downloadText, downloadXlsx, safeName } from '../../infra/download';
-import { getSnapshots, getVoiceLogs } from '../../infra/idb';
+import { getSnapshots, getVoiceLogs, getWeeklyArchives, type WeeklyArchive } from '../../infra/idb';
+import { archiveWeek } from '../../infra/weeklyBackup';
 import { exportAllBlob, importAll, markBackupDone } from '../../infra/backup';
 import { allowEmptyOverwriteOnce } from '../../infra/storage';
 import { readHealth, type StorageHealth } from '../../infra/storageHealth';
@@ -31,6 +32,50 @@ export function SettingsModal() {
   // v2.6.4 需求1：按登记表导出表格（打印 / 存档）。
   // 数据来源与「选择登记表」一致：当天的 records + history，同一张表以 records 为准。
   const [exportDate, setExportDate] = useState(todayISO());
+
+  // v2.9.0 每周自动存档（IndexedDB，独立于 200 条历史上限）
+  const [weekly, setWeekly] = useState<WeeklyArchive[]>([]);
+  const refreshWeekly = () => { void getWeeklyArchives().then(setWeekly); };
+  useEffect(() => { refreshWeekly(); }, []);
+
+  const archiveNow = async () => {
+    const a = await archiveWeek(s.exportState());
+    if (a) {
+      refreshWeekly();
+      s.showToast(`已保存本周存档（记录 ${a.records} / 历史 ${a.history}）`, 'ok');
+    } else {
+      s.showToast('当前还没有可存档的登记数据', 'warn');
+    }
+  };
+
+  const exportWeekly = (a: WeeklyArchive) => {
+    try {
+      const st = JSON.parse(a.payload);
+      downloadBlob(exportAllBlob(st), `学情周备份-${a.week}-${a.startDate}.json`);
+      s.showToast('已导出该周完整备份（可用「导入恢复」导回）', 'ok');
+    } catch {
+      s.showToast('该周存档已损坏，无法导出', 'error');
+    }
+  };
+
+  const restoreWeekly = (a: WeeklyArchive) => {
+    s.openConfirm({
+      title: `恢复 ${a.week} 的周存档？`,
+      message: `将用 ${a.startDate} ~ ${a.endDate} 的完整存档替换当前数据（记录 ${a.records} 条 / 历史 ${a.history} 条）。\n\n恢复前会自动把当前数据留一份底。确定恢复吗？`,
+      confirmText: '恢复该周存档',
+      danger: true,
+      onConfirm: () => {
+        try {
+          const st = JSON.parse(a.payload);
+          try { localStorage.setItem(`xq.preimport.${Date.now()}`, JSON.stringify(useStore.getState().exportState())); } catch { /* ignore */ }
+          useStore.getState().replaceState(st);
+          useStore.getState().showToast(`已恢复到 ${a.week} 的存档`, 'ok', 6000);
+        } catch {
+          useStore.getState().showToast('该周存档已损坏，无法恢复', 'error');
+        }
+      },
+    });
+  };
   const [picked, setPicked] = useState<Record<string, boolean>>({});
   const daySheets = useMemo(() => {
     const byKey = new Map<string, { key: string; label: string; entered: number }>();
@@ -532,6 +577,34 @@ export function SettingsModal() {
           </select>
           <div className="field-hint">只提醒，不会自动下载文件。</div>
         </div>
+      </section>
+
+      <section className="settings-section" data-section="weekly">
+        <div className="settings-title">每周自动存档（本机，保留最近 12 周）</div>
+        <div className="field-hint">
+          每周自动保存一份<strong>完整数据</strong>（班级、全部登记表、历史、积分），与「历史记录 200 条」无关。
+          主存写满、记录被误删或升级出问题时，可从这里恢复或导出文件。
+        </div>
+        <div className="settings-actions" style={{ marginTop: 8 }}>
+          <Pill variant="ghost" onClick={() => { void archiveNow(); }}>立即存档本周</Pill>
+        </div>
+        {weekly.length === 0 ? (
+          <div className="field-hint">还没有周存档（本周有登记后会自动生成）。</div>
+        ) : (
+          <ul className="history-list">
+            {weekly.map((a) => (
+              <li key={a.week}>
+                <span>
+                  <strong>{a.week}</strong> · {a.startDate} ~ {a.endDate} · 记录 {a.records} / 历史 {a.history}
+                </span>
+                <span style={{ display: 'inline-flex', gap: 6 }}>
+                  <button type="button" className="btn-sm" onClick={() => exportWeekly(a)}>导出</button>
+                  <button type="button" className="btn-sm" data-danger="1" onClick={() => restoreWeekly(a)}>恢复</button>
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
       </section>
 
       <section className="settings-section">

@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { useStore } from '../store';
 import { diskStamp, isBooted, saveState, takeSnapshot } from '../infra/storage';
 import { SNAPSHOT_INTERVAL } from '../domain/constants';
+import { archiveWeek, currentWeek } from '../infra/weeklyBackup';
 
 /** 自动保存（V3 §3.8）：300ms 防抖 + 30s 快照 + 离开页面前 flush + 覆盖保护 */
 export function useAutoSave() {
@@ -14,6 +15,18 @@ export function useAutoSave() {
     let myStamp: string | null = bootStamp;
     // 已向老师报告过冲突，避免每次自动保存都重复弹
     let conflictReported = false;
+    let lastArchiveWeek = '';
+    let lastArchiveAt = 0;
+
+    // 每周（以及每 5 分钟）更新一次完整周存档；空库由 archiveWeek 内部拒绝
+    const maybeArchive = () => {
+      const wk = currentWeek();
+      if (wk !== lastArchiveWeek || Date.now() - lastArchiveAt > 5 * 60 * 1000) {
+        lastArchiveWeek = wk;
+        lastArchiveAt = Date.now();
+        void archiveWeek(useStore.getState().exportState());
+      }
+    };
 
     const flush = () => {
       // 启动闸门：replaceState 之前一律不写盘，避免「空态覆盖」（FR-44 的首要嫌疑）
@@ -26,6 +39,7 @@ export function useAutoSave() {
         myStamp = result.stamp ?? null;
         conflictReported = false;
         useStore.getState().markSaved(Date.now());
+        maybeArchive();
         if (useStore.getState().storageDegraded) useStore.getState().setStorageDegraded(false);
         return;
       }

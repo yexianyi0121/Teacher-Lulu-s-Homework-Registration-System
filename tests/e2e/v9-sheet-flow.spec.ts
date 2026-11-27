@@ -59,3 +59,27 @@ test('历史日期该类型没有表时，同样显示新建按钮', async ({ pa
   await expect(page.locator('.cell')).toHaveCount(0);
   await expect(page.getByLabel('作业内容')).toHaveValue('');
 });
+
+test('每周自动存档：有数据后出现在设置里，并能恢复', async ({ page }) => {
+  await page.goto('/');
+  await page.evaluate(() => localStorage.clear());
+  await page.reload();
+  await page.waitForSelector('.empty-cta');
+
+  await createSheet(page, '周存档测试');
+  await typeCell(page, 1, ['1']);
+  await page.waitForTimeout(1200); // 等自动保存 + 周存档
+
+  await page.locator('button[title="设置"]').click();
+  await expect(page.getByText('每周自动存档（本机，保留最近 12 周）')).toBeVisible();
+
+  // 手动再存一次，确保本周条目存在
+  await page.getByRole('button', { name: '立即存档本周' }).click();
+  await expect(page.locator('[data-section="weekly"] .history-list li')).toHaveCount(1);
+
+  // 恢复该周存档 → 数据仍在
+  await page.locator('[data-section="weekly"] .history-list li').getByRole('button', { name: '恢复' }).click();
+  await page.getByRole('button', { name: '恢复该周存档' }).click();
+  // 恢复后会自动关闭设置并回到当天那张表
+  await expect(page.locator('[data-no="1"]')).toContainText('A+', { timeout: 15000 });
+});

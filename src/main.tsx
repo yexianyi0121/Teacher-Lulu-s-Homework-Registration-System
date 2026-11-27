@@ -5,6 +5,7 @@ import { App } from './App';
 import { useStore } from './store';
 import { hasUserClearedMarker, loadState, markBooted, saveState, takeSnapshot } from './infra/storage';
 import { getSnapshots } from './infra/idb';
+import { archiveWeek } from './infra/weeklyBackup';
 import { readEnvMark, readLastBackupAt, writeEnvMark } from './infra/backup';
 import { shouldRemindExport } from './domain/remind';
 
@@ -17,6 +18,7 @@ async function bootstrap() {
     markBooted();
     // v2.8.2：每次成功打开都留一份「已知良好」快照，主存出问题时还能回到今天这一步
     void takeSnapshot(useStore.getState().exportState());
+    void archiveWeek(useStore.getState().exportState());
 
     // v2.8.2 自愈：主存储是空的，但本机还有快照 → 自动恢复最近一份有数据快照。
     // 用户明确清空过的（有 marker）不打扰。

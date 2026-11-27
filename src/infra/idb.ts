@@ -6,6 +6,19 @@ export interface Snapshot {
   payload: string;
 }
 
+export interface WeeklyArchive {
+  /** ISO 周，如 2026-W48 */
+  week: string;
+  /** 周一 / 周日（YYYY-MM-DD） */
+  startDate: string;
+  endDate: string;
+  at: number;
+  payload: string;
+  records: number;
+  history: number;
+  classes: number;
+}
+
 export interface VoiceLog {
   id: string;
   raw: string;
@@ -17,8 +30,10 @@ export interface VoiceLog {
 }
 
 const DB_NAME = 'xq-backup';
+const DB_VERSION = 3;
 const STORE = 'snapshots';
 const VOICE_STORE = 'voice_log';
+const WEEK_STORE = 'weekly';
 const KEEP = 5;
 const VOICE_KEEP = 200;
 
@@ -32,12 +47,15 @@ function openDb(): Promise<IDBDatabase> {
       reject(new Error('IndexedDB unavailable'));
       return;
     }
-    const req = indexedDB.open(DB_NAME, 2);
+    const req = indexedDB.open(DB_NAME, DB_VERSION);
     req.onupgradeneeded = () => {
       const db = req.result;
       if (!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE, { keyPath: 'id' });
       if (!db.objectStoreNames.contains(VOICE_STORE)) {
         db.createObjectStore(VOICE_STORE, { keyPath: 'id' });
+      }
+      if (!db.objectStoreNames.contains(WEEK_STORE)) {
+        db.createObjectStore(WEEK_STORE, { keyPath: 'week' });
       }
     };
     req.onsuccess = () => resolve(req.result);
@@ -128,5 +146,58 @@ export async function getVoiceLogs(): Promise<VoiceLog[]> {
     return all.sort((a, b) => b.at - a.at).slice(0, VOICE_KEEP);
   } catch {
     return [];
+  }
+}
+
+/* ---------------- 每周自动存档（v2.9.0） ----------------
+ * 与「历史记录 200 条」完全解耦：每周一份完整状态，保留最近 12 周。
+ */
+export const WEEKLY_KEEP = 12;
+
+export async function putWeeklyArchive(entry: WeeklyArchive): Promise<void> {
+  if (!hasIdb()) return;
+  const db = await openDb();
+  const tx = db.transaction(WEEK_STORE, 'readwrite');
+  tx.objectStore(WEEK_STORE).put(entry);
+  await txDone(tx);
+  db.close();
+  await pruneWeekly();
+}
+
+export async function getWeeklyArchives(): Promise<WeeklyArchive[]> {
+  if (!hasIdb()) return [];
+  try {
+    const db = await openDb();
+    const all = await new Promise<WeeklyArchive[]>((resolve, reject) => {
+      const tx = db.transaction(WEEK_STORE, 'readonly');
+      const req = tx.objectStore(WEEK_STORE).getAll();
+      req.onsuccess = () => resolve((req.result as WeeklyArchive[]) ?? []);
+      req.onerror = () => reject(req.error ?? new Error('IDB read failed'));
+    });
+    db.close();
+    return all.sort((a, b) => b.week.localeCompare(a.week));
+  } catch {
+    return [];
+  }
+}
+
+export async function getWeeklyArchive(week: string): Promise<WeeklyArchive | null> {
+  const all = await getWeeklyArchives();
+  return all.find((x) => x.week === week) ?? null;
+}
+
+export async function pruneWeekly(): Promise<void> {
+  if (!hasIdb()) return;
+  try {
+    const all = await getWeeklyArchives();
+    if (all.length <= WEEKLY_KEEP) return;
+    const db = await openDb();
+    const tx = db.transaction(WEEK_STORE, 'readwrite');
+    const store = tx.objectStore(WEEK_STORE);
+    for (const item of all.slice(WEEKLY_KEEP)) store.delete(item.week);
+    await txDone(tx);
+    db.close();
+  } catch {
+    /* ignore */
   }
 }

@@ -136,7 +136,7 @@ test('E2E-25 损坏自愈：主存写坏 → 从快照恢复并把坏数据另�
         const raw = localStorage.getItem('xq.state.v4');
         if (!raw) return 'NO_STATE';
         await new Promise<void>((resolve, reject) => {
-          const req = indexedDB.open('xq-backup', 2);
+          const req = indexedDB.open('xq-backup');
           req.onupgradeneeded = () => {
             if (!req.result.objectStoreNames.contains('snapshots')) {
               req.result.createObjectStore('snapshots', { keyPath: 'id' });
