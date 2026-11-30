@@ -72,6 +72,7 @@ test('每周自动存档：有数据后出现在设置里，并能恢复', async
 
   await page.locator('button[title="设置"]').click();
   await expect(page.getByText('每周自动存档（本机，保留最近 12 周）')).toBeVisible();
+  await expect(page.getByRole('button', { name: '选择自动保存文件夹' })).toBeVisible();
 
   // 手动再存一次，确保本周条目存在
   await page.getByRole('button', { name: '立即存档本周' }).click();

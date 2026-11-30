@@ -149,7 +149,7 @@ export function PosterModal({
           </label>
           <textarea
             id="poster-comment"
-            rows={2}
+            rows={4}
             maxLength={COMMENT_MAX}
             value={comment}
             placeholder="例：本次听写整体不错，错得多的同学请把错字抄三遍。"
@@ -193,7 +193,7 @@ export function PosterModal({
                 {openComment === sec.key ? (
                   <>
                     <textarea
-                      rows={2}
+                      rows={4}
                       maxLength={COMMENT_MAX}
                       value={sec.comment}
                       placeholder="例：这一遍默写整体不错，错字请抄三遍。"

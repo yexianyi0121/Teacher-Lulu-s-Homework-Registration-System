@@ -7,8 +7,8 @@ import { APP_CONTACT_EMAIL, APP_CONTACT_MAILTO, APP_NAME, APP_REPO_URL, APP_AUTH
 import { formatDateCN, monthOf, stampForFile, todayISO } from '../../domain/date';
 import { buildSheetTableBlocks, buildSheetTableCsv } from '../../domain/exporter';
 import { downloadBlob, downloadCsv, downloadText, downloadXlsx, safeName } from '../../infra/download';
-import { getSnapshots, getVoiceLogs, getWeeklyArchives, type WeeklyArchive } from '../../infra/idb';
-import { archiveWeek } from '../../infra/weeklyBackup';
+import { deleteHandle, getHandle, getHistoryArchives, getSnapshots, getVoiceLogs, getWeeklyArchives, putHandle, type WeeklyArchive } from '../../infra/idb';
+import { archiveWeek, saveWeeklyFileToFolder } from '../../infra/weeklyBackup';
 import { exportAllBlob, importAll, markBackupDone } from '../../infra/backup';
 import { allowEmptyOverwriteOnce } from '../../infra/storage';
 import { readHealth, type StorageHealth } from '../../infra/storageHealth';
@@ -35,8 +35,37 @@ export function SettingsModal() {
 
   // v2.9.0 每周自动存档（IndexedDB，独立于 200 条历史上限）
   const [weekly, setWeekly] = useState<WeeklyArchive[]>([]);
+  const [weeklyDir, setWeeklyDir] = useState('');
+  const [archivedCount, setArchivedCount] = useState(0);
   const refreshWeekly = () => { void getWeeklyArchives().then(setWeekly); };
-  useEffect(() => { refreshWeekly(); }, []);
+  useEffect(() => {
+    refreshWeekly();
+    void getHandle('weeklyDir').then((h) => setWeeklyDir((h as { name?: string } | null)?.name ?? ''));
+    void getHistoryArchives().then((x) => setArchivedCount(x.length));
+  }, []);
+
+  const pickWeeklyDir = async () => {
+    const w = window as unknown as { showDirectoryPicker?: () => Promise<FileSystemDirectoryHandle> };
+    if (!w.showDirectoryPicker) {
+      s.showToast('当前浏览器不支持自动写文件夹（Safari），请用顶部「保存本周备份」', 'warn', 6000);
+      return;
+    }
+    try {
+      const h = await w.showDirectoryPicker();
+      await putHandle('weeklyDir', h);
+      setWeeklyDir(h.name);
+      await archiveWeek(useStore.getState().exportState());
+      const path = await saveWeeklyFileToFolder(useStore.getState().exportState());
+      s.showToast(path ? `已自动保存到 ${path}` : '文件夹已设置；有登记后每周会自动写入', path ? 'ok' : 'warn', 6000);
+      refreshWeekly();
+    } catch { /* 用户取消 */ }
+  };
+
+  const clearWeeklyDir = async () => {
+    await deleteHandle('weeklyDir');
+    setWeeklyDir('');
+    s.showToast('已取消自动保存文件夹', 'ok');
+  };
 
   const archiveNow = async () => {
     const a = await archiveWeek(s.exportState());
@@ -428,7 +457,7 @@ export function SettingsModal() {
       <section className="settings-section" data-section="poster">
         <div className="settings-title">海报</div>
         <div className="field">
-          <label className="field-label" htmlFor="set-comment">默认评价语（≤60 字）</label>
+          <label className="field-label" htmlFor="set-comment">默认评价语（≤200 字）</label>
           <textarea
             id="set-comment"
             rows={2}
@@ -587,6 +616,33 @@ export function SettingsModal() {
         </div>
         <div className="settings-actions" style={{ marginTop: 8 }}>
           <Pill variant="ghost" onClick={() => { void archiveNow(); }}>立即存档本周</Pill>
+          <Pill variant="ghost" onClick={() => { void pickWeeklyDir(); }}>选择自动保存文件夹</Pill>
+          {weeklyDir ? <Pill variant="ghost" onClick={() => { void clearWeeklyDir(); }}>取消自动保存（{weeklyDir}）</Pill> : null}
+        </div>
+        <div className="field-hint">
+          Chrome / Edge 可选一个文件夹，之后每周自动写入「学情周备份-周号.json」；
+          Safari 不支持网页静默写文件夹，请用页面顶部的「保存本周备份」按钮。
+        </div>
+        <div className="field-hint">
+          超过 200 条的旧历史：本机已归档 <strong>{archivedCount}</strong> 条（不会丢失）。
+          {archivedCount > 0 ? (
+            <button
+              type="button"
+              className="btn-sm"
+              style={{ marginLeft: 6 }}
+              onClick={() => {
+                void getHistoryArchives().then((all) => {
+                  const arr = all
+                    .map((x) => { try { return JSON.parse(x.payload); } catch { return null; } })
+                    .filter(Boolean);
+                  downloadText(JSON.stringify(arr, null, 2), `学情历史归档-${todayISO()}.json`);
+                  s.showToast('已导出历史归档 JSON', 'ok');
+                });
+              }}
+            >
+              导出历史归档
+            </button>
+          ) : null}
         </div>
         {weekly.length === 0 ? (
           <div className="field-hint">还没有周存档（本周有登记后会自动生成）。</div>
@@ -609,7 +665,7 @@ export function SettingsModal() {
 
       <section className="settings-section">
         <div className="settings-title">
-          历史记录（{s.history.length} 条，最多保留 200 条）
+          历史记录（列表显示最近 {s.history.length} 条；更早的自动归档，不会丢失）
         </div>
         {s.history.length === 0 ? (
           <div className="field-hint">暂无历史记录</div>

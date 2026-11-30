@@ -109,6 +109,12 @@ export function App() {
   const thisWeek = currentWeek();
   const showWeeklyBar = hasAnyData && weeklyFileWeek !== thisWeek && weeklySnooze !== thisWeek;
 
+  useEffect(() => {
+    const onSaved = (e: Event) => setWeeklyFileWeek((e as CustomEvent<string>).detail || '');
+    window.addEventListener('xq-weekly-saved', onSaved);
+    return () => window.removeEventListener('xq-weekly-saved', onSaved);
+  }, []);
+
   const saveWeeklyFile = () => {
     const st = useStore.getState();
     downloadBlob(exportAllBlob(st.exportState()), `学情周备份-${thisWeek}-${todayISO()}.json`);

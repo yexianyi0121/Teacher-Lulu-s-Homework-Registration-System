@@ -30,10 +30,12 @@ export interface VoiceLog {
 }
 
 const DB_NAME = 'xq-backup';
-const DB_VERSION = 3;
+const DB_VERSION = 5;
 const STORE = 'snapshots';
 const VOICE_STORE = 'voice_log';
 const WEEK_STORE = 'weekly';
+const HANDLE_STORE = 'handles';
+const ARCHIVE_STORE = 'history_archive';
 const KEEP = 5;
 const VOICE_KEEP = 200;
 
@@ -56,6 +58,12 @@ function openDb(): Promise<IDBDatabase> {
       }
       if (!db.objectStoreNames.contains(WEEK_STORE)) {
         db.createObjectStore(WEEK_STORE, { keyPath: 'week' });
+      }
+      if (!db.objectStoreNames.contains(HANDLE_STORE)) {
+        db.createObjectStore(HANDLE_STORE, { keyPath: 'id' });
+      }
+      if (!db.objectStoreNames.contains(ARCHIVE_STORE)) {
+        db.createObjectStore(ARCHIVE_STORE, { keyPath: 'key' });
       }
     };
     req.onsuccess = () => resolve(req.result);
@@ -199,5 +207,84 @@ export async function pruneWeekly(): Promise<void> {
     db.close();
   } catch {
     /* ignore */
+  }
+}
+
+/* ---------------- 自动保存文件夹句柄（File System Access，Chromium） ---------------- */
+export async function putHandle(id: string, handle: unknown): Promise<void> {
+  if (!hasIdb()) return;
+  const db = await openDb();
+  const tx = db.transaction(HANDLE_STORE, 'readwrite');
+  tx.objectStore(HANDLE_STORE).put({ id, handle });
+  await txDone(tx);
+  db.close();
+}
+
+export async function getHandle(id: string): Promise<unknown | null> {
+  if (!hasIdb()) return null;
+  try {
+    const db = await openDb();
+    const val = await new Promise<unknown | null>((resolve, reject) => {
+      const tx = db.transaction(HANDLE_STORE, 'readonly');
+      const req = tx.objectStore(HANDLE_STORE).get(id);
+      req.onsuccess = () => resolve(req.result?.handle ?? null);
+      req.onerror = () => reject(req.error);
+    });
+    db.close();
+    return val;
+  } catch {
+    return null;
+  }
+}
+
+export async function deleteHandle(id: string): Promise<void> {
+  if (!hasIdb()) return;
+  try {
+    const db = await openDb();
+    const tx = db.transaction(HANDLE_STORE, 'readwrite');
+    tx.objectStore(HANDLE_STORE).delete(id);
+    await txDone(tx);
+    db.close();
+  } catch { /* ignore */ }
+}
+
+/* ---------------- 超过 200 条的旧历史归档（v2.10.0） ----------------
+ * 历史列表仍然只留 200 条保证流畅；被挤出的旧历史写进 IndexedDB，
+ * 不丢数据，可在设置里导出。
+ */
+export interface ArchivedHistory {
+  key: string;
+  at: number;
+  payload: string;
+}
+
+export async function archiveHistoryEntries(entries: Array<{ key: string; savedAt?: number }>): Promise<void> {
+  if (!hasIdb() || !entries.length) return;
+  try {
+    const db = await openDb();
+    const tx = db.transaction(ARCHIVE_STORE, 'readwrite');
+    const store = tx.objectStore(ARCHIVE_STORE);
+    for (const e of entries) {
+      store.put({ key: e.key, at: Date.now(), payload: JSON.stringify(e) });
+    }
+    await txDone(tx);
+    db.close();
+  } catch { /* 归档失败不阻断主流程 */ }
+}
+
+export async function getHistoryArchives(): Promise<ArchivedHistory[]> {
+  if (!hasIdb()) return [];
+  try {
+    const db = await openDb();
+    const all = await new Promise<ArchivedHistory[]>((resolve, reject) => {
+      const tx = db.transaction(ARCHIVE_STORE, 'readonly');
+      const req = tx.objectStore(ARCHIVE_STORE).getAll();
+      req.onsuccess = () => resolve((req.result as ArchivedHistory[]) ?? []);
+      req.onerror = () => reject(req.error);
+    });
+    db.close();
+    return all.sort((a, b) => b.at - a.at);
+  } catch {
+    return [];
   }
 }

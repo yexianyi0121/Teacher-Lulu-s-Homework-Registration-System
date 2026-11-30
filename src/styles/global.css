@@ -2523,3 +2523,18 @@ pre {
 }
 
 .empty-cta-hint--ok { color: #2F7A4E; }
+
+/* v2.10.0：评价语上限 200 字，长文本必须自动换行且不压住其它内容 */
+.poster-comment,
+.summary-section-comment,
+.sheet-comment-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+.poster-comment,
+.summary-section-comment {
+  max-width: 92%;
+  margin-left: auto;
+  margin-right: auto;
+}

@@ -6,6 +6,7 @@ import { cloneEntries, cloneScheme, createRecord, hasEntries, toHistoryEntry } f
 import { classCount } from './entrySlice';
 import { recordKey } from '../utils/id';
 import { allowEmptyOverwriteOnce } from '../infra/storage';
+import { archiveHistoryEntries } from '../infra/idb';
 import { pruneEntries } from '../domain/scheme';
 
 type SheetSlice = Pick<
@@ -17,9 +18,13 @@ type SheetSlice = Pick<
 >;
 
 function upsert(history: HistoryEntry[], entry: HistoryEntry): HistoryEntry[] {
-  return [entry, ...history.filter((h) => h.key !== entry.key)]
-    .sort((a, b) => b.savedAt - a.savedAt)
-    .slice(0, HISTORY_LIMIT);
+  const sorted = [entry, ...history.filter((h) => h.key !== entry.key)]
+    .sort((a, b) => b.savedAt - a.savedAt);
+  const kept = sorted.slice(0, HISTORY_LIMIT);
+  const dropped = sorted.slice(HISTORY_LIMIT);
+  // v2.10.0：被 200 条上限挤出的旧历史不丢，归档到 IndexedDB
+  if (dropped.length) void archiveHistoryEntries(dropped);
+  return kept;
 }
 
 export function createSheetSlice(set: StoreSet, get: StoreGet): SheetSlice {
@@ -65,14 +70,14 @@ export function createSheetSlice(set: StoreSet, get: StoreGet): SheetSlice {
 
     setComment(v) {
       const s = get();
-      const rec = { ...s.draft, comment: v.slice(0, 60), updatedAt: Date.now() };
+      const rec = { ...s.draft, comment: v.slice(0, 200), updatedAt: Date.now() };
       set({ draft: rec, records: { ...s.records, [rec.key]: rec } });
     },
 
     /** v2.5.10 FR-66.2：编辑其它记录（如汇总图里某张表）的评价语，不切换当前表 */
     setSheetComment(key, v) {
       const s = get();
-      const patch = v.slice(0, 60);
+      const patch = v.slice(0, 200);
       if (key === s.draft.key) { get().setComment(patch); return; }
       const target = s.records[key];
       if (!target) return;

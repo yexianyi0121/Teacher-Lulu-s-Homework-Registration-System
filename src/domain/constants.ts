@@ -259,7 +259,7 @@ export const ENV_MARK_KEY = 'xq.env';
 export const SNAPSHOT_INTERVAL = 30_000;
 
 /** 评价语上限（V3 FR-35） */
-export const COMMENT_MAX = 60;
+export const COMMENT_MAX = 200;
 
 /** 八档默认表情（V3 D-8；v2.5.9 增 B-） */
 export const DEFAULT_GRADE_EMOJI: Record<GradeLetter, string> = {

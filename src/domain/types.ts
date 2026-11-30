@@ -211,7 +211,7 @@ export interface Settings {
   // 老数据里的 settings.passRule 在载入 / 迁移时并入每条记录自己的 scheme。
   gradeEmoji: Record<GradeLetter, string>;
   showEmoji: boolean;
-  defaultComment: string;         // 默认评价语，≤ 60 字
+  defaultComment: string;         // 默认评价语，≤ 200 字
   showSchoolInPoster: boolean;    // 默认 false（替代原 Designed by）
   autoBackupDays: number;         // 0 = 关闭；默认 7（仅提醒）
   // ---- V4 新增（设计 09 ADR-28）----
