@@ -94,6 +94,8 @@ export interface AppState {
   cellError: number | null;
   envMismatch: boolean;
   blockedOverwrite: boolean;
+  /** 另一个窗口改过磁盘数据，本窗口已停止保存，等待用户选择 */
+  saveConflict: boolean;
   weekParts: WeekPart[] | null;
   storageDegraded: boolean;
   /**
@@ -145,6 +147,7 @@ export interface AppState {
   setCellError: (no: number | null) => void;
   setEnvMismatch: (v: boolean) => void;
   setBlockedOverwrite: (v: boolean) => void;
+  setSaveConflict: (v: boolean) => void;
   setWeekParts: (parts: WeekPart[] | null) => void;
   setStorageDegraded: (v: boolean, reason?: 'quota' | 'unavailable' | null) => void;
   setReadOnly: (v: boolean, reason?: AppState['readOnlyReason']) => void;

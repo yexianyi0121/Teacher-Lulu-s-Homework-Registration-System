@@ -42,7 +42,15 @@ export function fromPersisted(state: PersistedStateV4): Partial<AppState> {
   const todayRec = ofClass
     .filter((r) => r.date === today && hasEntries(r.entries))
     .sort((a, b) => b.updatedAt - a.updatedAt)[0];
-  const draft = todayRec ?? createRecord({ classId: activeClassId, templateId: 'homework', date: today });
+  // 新的一天：沿用上次实际用过的登记类型（避免每天都被强制切回“常规作业”）
+  const lastUsed = ofClass.sort((a, b) => b.updatedAt - a.updatedAt)[0];
+  const templateId = lastUsed?.templateId ?? 'homework';
+  const draft = todayRec ?? createRecord({
+    classId: activeClassId,
+    templateId,
+    date: today,
+    scheme: lastUsed?.scheme,
+  });
   records[draft.key] = draft;
 
   return {
@@ -90,6 +98,7 @@ export const useStore = create<AppState>()((set, get) => ({
   cellError: null,
   envMismatch: false,
   blockedOverwrite: false,
+  saveConflict: false,
   weekParts: null,
   storageDegraded: false,
   storageErrorReason: null,

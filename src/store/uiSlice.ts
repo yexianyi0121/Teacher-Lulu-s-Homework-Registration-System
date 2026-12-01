@@ -6,7 +6,7 @@ type UiSlice = Pick<
   | 'setCurrentStamp' | 'setEditing' | 'setBuffer' | 'setSearchOpen' | 'setSearchQuery'
   | 'setModal' | 'openSheetDialog' | 'closeSheetDialog' | 'openConfirm' | 'closeConfirm' | 'showToast' | 'clearToast'
   | 'setPoster' | 'setPosterPages' | 'setPosterLoading' | 'setPosterTarget' | 'setStorageDegraded' | 'setReadOnly'
-  | 'setCellError' | 'setEnvMismatch' | 'setBlockedOverwrite' | 'setWeekParts'
+  | 'setCellError' | 'setEnvMismatch' | 'setBlockedOverwrite' | 'setSaveConflict' | 'setWeekParts'
   | 'markSaved' | 'setPulsingNo' | 'setFlashNo' | 'setChartsOpen' | 'setStatsOpen' | 'setCompareId'
   | 'setFilterNotPassed' | 'setVoiceListening' | 'setVoiceInterim'
   | 'pushVoiceBanner' | 'removeVoiceBanner' | 'clearVoiceBanners'
@@ -182,6 +182,10 @@ export function createUiSlice(set: StoreSet, get: StoreGet): UiSlice {
 
     setEnvMismatch(v) {
       set({ envMismatch: v });
+    },
+
+    setSaveConflict(v) {
+      set({ saveConflict: v });
     },
 
     setBlockedOverwrite(v) {

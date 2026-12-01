@@ -8,7 +8,7 @@ import { cellsOf, sectionStatLine, type PosterDisplayOptions, type SummarySectio
  * 7 天按 ISO 周一→周日拼接；1:1 像素，不分栏不缩放；超过 16000px 自动分卷。
  */
 
-export const WEEK_MAX_HEIGHT = 16000;
+export const WEEK_MAX_HEIGHT = 8000;
 
 export interface WeekPart {
   date: string;

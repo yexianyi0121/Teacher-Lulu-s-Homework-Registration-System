@@ -84,3 +84,27 @@ test('每周自动存档：有数据后出现在设置里，并能恢复', async
   // 恢复后会自动关闭设置并回到当天那张表
   await expect(page.locator('[data-no="1"]')).toContainText('A+', { timeout: 15000 });
 });
+
+test('同一天手动选昨天补登记：不会被跨天逻辑跳回今天', async ({ page }) => {
+  await page.goto('/');
+  await page.evaluate(() => localStorage.clear());
+  await page.reload();
+  await page.waitForSelector('.empty-cta');
+
+  const d = new Date();
+  d.setDate(d.getDate() - 1);
+  const yesterday = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
+  await setDate(page, yesterday);
+  await createSheet(page, '补登记');
+  await expect(page.getByLabel('日期')).toHaveValue(yesterday);
+  await expect(page.getByLabel('作业内容')).toHaveValue('补登记');
+
+  // 模拟窗口重新聚焦 / 每分钟检查（修复前这里会被跳回今天）
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await page.waitForTimeout(800);
+
+  await expect(page.getByLabel('日期')).toHaveValue(yesterday);
+  await expect(page.getByLabel('作业内容')).toHaveValue('补登记');
+});

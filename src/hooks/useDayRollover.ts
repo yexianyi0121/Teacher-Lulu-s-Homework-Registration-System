@@ -13,14 +13,32 @@ import { hasEntries } from '../store/initial';
  */
 export function useDayRollover() {
   useEffect(() => {
+    // 打开页面时“今天”是哪天。只有跨过午夜（today 变了）才允许自动切，
+    // 同一天内用户手动点回 11.30 补登记，绝不能把它跳回 12.1。
+    let sessionDay = todayISO();
+
     const check = () => {
       const s = useStore.getState();
       if (s.readOnly) return;
       const today = todayISO();
-      if (!s.draft || s.draft.date === today) return;
-      // 有录入的表不自动跳走（老师可能在回看/补录历史）
-      if (hasEntries(s.draft.entries)) return;
+      // 还在同一天：不做任何自动切换
+      if (today === sessionDay) return;
+      // 已经跨天：若当前就在今天，或这张表已有录入，则不再动
+      if (!s.draft || s.draft.date === today) {
+        sessionDay = today;
+        return;
+      }
+      if (hasEntries(s.draft.entries) || s.buffer || s.editing) {
+        sessionDay = today;
+        return;
+      }
+      // 刚手动新建/切换过来的空表（5 分钟内操作过）也不要跳走
+      if (Date.now() - (s.draft.updatedAt || 0) < 5 * 60 * 1000) {
+        sessionDay = today;
+        return;
+      }
       s.switchRecord({ date: today, content: '' });
+      sessionDay = today;
     };
 
     const timer = window.setInterval(check, 60_000);

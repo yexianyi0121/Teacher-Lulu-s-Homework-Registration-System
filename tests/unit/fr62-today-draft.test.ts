@@ -99,6 +99,16 @@ describe('v2.5.7 回归：打开后必须落在「今天」的表上', () => {
     expect(Object.keys(st.draft?.entries ?? {})).toHaveLength(0);
   });
 
+  it('新的一天沿用最近使用的登记类型（不再每天强制回到常规作业）', () => {
+    const d = rec('2026-10-25', { 1: gradeEntry }, 9999);
+    d.templateId = 'dictation';
+    d.sheetId = 'sheet_default_dictation';
+    d.key = 'cls_1|2026-10-25||sheet_default_dictation';
+    d.scheme = { ...scheme, kind: 'check', maxScore: null } as unknown as typeof d.scheme;
+    const st = fromPersisted(persisted([d]));
+    expect(st.draft?.templateId).toBe('dictation');
+  });
+
   it('草稿必须进导出（录一整天不切表也不能丢）', () => {
     // BUG-2 的本质：exportState 只导 records，而新表在切日期/切模式之前
     // 只存在于 draft 里 → 关浏览器当天的录入全丢。这里直接调 store 方法验证。

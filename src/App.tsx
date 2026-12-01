@@ -14,6 +14,7 @@ import { currentWeek } from './infra/weeklyBackup';
 import { useVoice } from './hooks/useVoice';
 import { rasterizeWithRetry } from './infra/rasterize';
 import { exportAllBlob, exportRawBackup, markBackupDone, readRawStateText } from './infra/backup';
+import { saveState } from './infra/storage';
 import { downloadBlob } from './infra/download';
 import { Header } from './components/Header';
 import { ParamsBar } from './components/ParamsBar';
@@ -92,6 +93,7 @@ export function App() {
   const envMismatch = useStore((s) => s.envMismatch);
   const setEnvMismatch = useStore((s) => s.setEnvMismatch);
   const blockedOverwrite = useStore((s) => s.blockedOverwrite);
+  const saveConflict = useStore((s) => s.saveConflict);
   const hasAnyData = useStore(
     (s) =>
       s.history.length > 0
@@ -410,6 +412,29 @@ export function App() {
           onSettings={() => setModal('settings')}
           onManual={() => setModal('manual')}
         />
+        {saveConflict ? (
+          <div className="warn-bar" role="alert" style={{ background: '#FDECEC', color: '#B23B3B', borderColor: '#F3B4B4' }}>
+            ⚠️ 另一个窗口修改过数据，本窗口已停止自动保存，继续录入不会落盘。
+            <button
+              type="button"
+              onClick={() => {
+                const st = useStore.getState();
+                const r = saveState(st.exportState(), null);
+                if (r.ok) {
+                  st.setSaveConflict(false);
+                  st.showToast('已以本窗口为准覆盖保存，正在刷新…', 'ok');
+                  window.setTimeout(() => location.reload(), 600);
+                } else {
+                  st.showToast('保存失败，请先导出备份再刷新', 'error');
+                }
+              }}
+            >
+              以本窗口为准覆盖保存
+            </button>
+            <button type="button" onClick={() => location.reload()}>放弃本窗口改动并刷新</button>
+          </div>
+        ) : null}
+
         {showWeeklyBar ? (
           <div className="warn-bar" role="status" style={{ background: '#FFF7E6', color: '#8A5B00', borderColor: '#F3D19C' }}>
             📦 本周的完整备份还没有保存到文件（浏览器数据一旦被清理将无法恢复）。

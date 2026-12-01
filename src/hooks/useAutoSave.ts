@@ -38,6 +38,7 @@ export function useAutoSave() {
       if (result.ok) {
         myStamp = result.stamp ?? null;
         conflictReported = false;
+        if (useStore.getState().saveConflict) useStore.getState().setSaveConflict(false);
         useStore.getState().markSaved(Date.now());
         maybeArchive();
         if (useStore.getState().storageDegraded) useStore.getState().setStorageDegraded(false);
@@ -47,6 +48,7 @@ export function useAutoSave() {
         // D-02/D-03：磁盘被别的窗口改过。绝不静默覆盖——先让老师知道，再让她选。
         if (!conflictReported) {
           conflictReported = true;
+          useStore.getState().setSaveConflict(true);
           useStore.getState().showToast(
             '另一个窗口也在改这份数据，为避免覆盖，这个窗口已停止保存。请先关闭其他窗口后刷新本页',
             'error',

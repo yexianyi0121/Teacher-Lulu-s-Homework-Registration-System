@@ -25,7 +25,12 @@ function dataUrlToBlob(dataUrl: string): Blob {
  * pixelRatio 2、skipFonts true、backgroundColor undefined（保留渐变）；
  * 高度用 scrollHeight，支持「当日汇总」这种很高的长图。
  */
-export async function nodeToPngBlob(node: HTMLElement): Promise<Blob> {
+function isSafari(): boolean {
+  const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';
+  return /safari/i.test(ua) && !/chrome|chromium|edg\//i.test(ua);
+}
+
+export async function nodeToPngBlob(node: HTMLElement, ratioOverride?: number): Promise<Blob> {
   if (typeof document !== 'undefined' && document.fonts?.ready) {
     await document.fonts.ready;
   }
@@ -39,7 +44,7 @@ export async function nodeToPngBlob(node: HTMLElement): Promise<Blob> {
   const dataUrl = await toPng(node, {
     width,
     height,
-    pixelRatio: 2,
+    pixelRatio: ratioOverride ?? (isSafari() ? 1 : 2),
     skipFonts: true,
     cacheBust: false,
     backgroundColor: undefined,
@@ -50,10 +55,17 @@ export async function nodeToPngBlob(node: HTMLElement): Promise<Blob> {
 
 /** 失败重试一次（设计 §11 降级矩阵） */
 export async function rasterizeWithRetry(node: HTMLElement): Promise<Blob> {
+  const first = isSafari() ? 1 : 2;
   try {
-    return await nodeToPngBlob(node);
+    return await nodeToPngBlob(node, first);
   } catch {
     await nextFrame();
-    return await nodeToPngBlob(node);
+    try {
+      return await nodeToPngBlob(node, first);
+    } catch {
+      // 长图在 Safari 上可能超出 Canvas 面积上限：再降一档 1x 重试
+      await nextFrame();
+      return await nodeToPngBlob(node, 1);
+    }
   }
 }

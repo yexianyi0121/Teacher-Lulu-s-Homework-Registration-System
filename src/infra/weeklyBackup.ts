@@ -40,38 +40,66 @@ export function currentWeek(): string {
   return isoWeek(todayISO());
 }
 
-/** 把本周完整备份写入用户选定的文件夹；Safari 不支持时返回 null */
+/** 把本周完整备份写入用户选定文件夹；Safari 不支持时尝试本地服务 /save */
 export async function saveWeeklyFileToFolder(state: PersistedStateV4): Promise<string | null> {
-  const handle = (await getHandle('weeklyDir')) as
-    | (FileSystemDirectoryHandle & {
-        queryPermission?: (d: { mode: 'readwrite' }) => Promise<PermissionState>;
-        requestPermission?: (d: { mode: 'readwrite' }) => Promise<PermissionState>;
-      })
-    | null;
-  if (!handle) return null;
-  try {
-    let perm = handle.queryPermission ? await handle.queryPermission({ mode: 'readwrite' }) : 'granted';
-    if (perm !== 'granted' && handle.requestPermission) {
-      perm = await handle.requestPermission({ mode: 'readwrite' });
-    }
-    if (perm !== 'granted') return null;
+  const today = todayISO();
+  const week = isoWeek(today);
+  const envelope = {
+    app: '学情登记管理系统',
+    version: 4,
+    exportedAt: new Date().toISOString(),
+    state,
+  };
+  const content = JSON.stringify(envelope, null, 2);
+  const filename = `学情周备份-${week}.json`;
 
-    const today = todayISO();
-    const week = isoWeek(today);
-    const envelope = {
-      app: '学情登记管理系统',
-      version: 4,
-      exportedAt: new Date().toISOString(),
-      state,
-    };
-    const fh = await handle.getFileHandle(`学情周备份-${week}.json`, { create: true });
-    const writable = await fh.createWritable();
-    await writable.write(JSON.stringify(envelope, null, 2));
-    await writable.close();
+  const mark = () => {
     try { localStorage.setItem('xq.weeklyFileWeek', week); } catch { /* ignore */ }
     try { window.dispatchEvent(new CustomEvent('xq-weekly-saved', { detail: week })); } catch { /* ignore */ }
-    return `${handle.name}/学情周备份-${week}.json`;
-  } catch {
-    return null;
-  }
+  };
+
+  // 1) Chrome / Edge：用户选过的文件夹
+  try {
+    const handle = (await getHandle('weeklyDir')) as
+      | (FileSystemDirectoryHandle & {
+          queryPermission?: (d: { mode: 'readwrite' }) => Promise<PermissionState>;
+          requestPermission?: (d: { mode: 'readwrite' }) => Promise<PermissionState>;
+        })
+      | null;
+    if (handle) {
+      let perm = handle.queryPermission ? await handle.queryPermission({ mode: 'readwrite' }) : 'granted';
+      if (perm !== 'granted' && handle.requestPermission) {
+        perm = await handle.requestPermission({ mode: 'readwrite' });
+      }
+      if (perm === 'granted') {
+        const fh = await handle.getFileHandle(filename, { create: true });
+        const writable = await fh.createWritable();
+        await writable.write(content);
+        await writable.close();
+        mark();
+        return `${handle.name}/${filename}`;
+      }
+    }
+  } catch { /* 继续尝试本地服务 */ }
+
+  // 2) macOS 本地服务（Mac启动（本地服务）.command）→ 写入「保存的登记表」
+  try {
+    const isLocalHttp =
+      typeof location !== 'undefined'
+      && location.protocol === 'http:'
+      && ['127.0.0.1', 'localhost'].includes(location.hostname);
+    if (isLocalHttp) {
+      const res = await fetch('/save', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ filename, content }),
+      });
+      if (res.ok) {
+        mark();
+        return `保存的登记表/${filename}`;
+      }
+    }
+  } catch { /* ignore */ }
+
+  return null;
 }
