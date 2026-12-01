@@ -108,3 +108,26 @@ test('同一天手动选昨天补登记：不会被跨天逻辑跳回今天', as
   await expect(page.getByLabel('日期')).toHaveValue(yesterday);
   await expect(page.getByLabel('作业内容')).toHaveValue('补登记');
 });
+
+test('日期保护：选未来日期要二次确认；「昨天」一键正确', async ({ page }) => {
+  await page.goto('/');
+  await page.evaluate(() => localStorage.clear());
+  await page.reload();
+  await page.waitForSelector('.empty-cta');
+
+  const d = new Date();
+  const iso = (x: Date) => `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`;
+  const today = iso(d);
+  const yesterday = new Date(d); yesterday.setDate(d.getDate() - 1);
+  const future = new Date(d); future.setDate(d.getDate() + 30);
+
+  const box = page.getByLabel('日期');
+  await box.fill(iso(future));
+  await expect(page.getByText('选择的是未来日期')).toBeVisible();
+  await page.getByRole('button', { name: '取消' }).click();
+  await expect(box).toHaveValue(today);
+
+  await box.click();
+  await page.getByRole('button', { name: '昨天' }).click();
+  await expect(box).toHaveValue(iso(yesterday));
+});

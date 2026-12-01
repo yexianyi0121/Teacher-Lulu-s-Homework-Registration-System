@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useStore, currentClass } from '../store';
-import { formatDateCN, todayISO, weekdayCN } from '../domain/date';
+import { addDaysISO, formatDateCN, formatDateFullCN, todayISO, weekdayCN } from '../domain/date';
 import { hasEntries } from '../store/initial';
 import { SHEET_TEMPLATES } from '../domain/constants';
 
@@ -142,10 +142,33 @@ export function DatePicker({
     return v;
   };
 
+  /** 统一入口：未来日期二次确认；成功后给一条明确的日期提示 */
+  const requestChange = (v: string) => {
+    if (!v || v === value) return;
+    const s = useStore.getState();
+    if (v > todayISO()) {
+      setText(value);
+      s.openConfirm({
+        title: '选择的是未来日期',
+        message: `你选择的是 ${formatDateFullCN(v)}，在今天之后。\n\n确定要在这天登记吗？如果是想选“昨天”，请点日历底部的「昨天」。`,
+        confirmText: '仍要使用该日期',
+        danger: true,
+        onConfirm: () => {
+          onChange(v);
+          s.showToast(`已切换到 ${formatDateCN(v)} ${weekdayCN(v)}`, 'ok');
+        },
+        onCancel: () => setText(value),
+      });
+      return;
+    }
+    onChange(v);
+    s.showToast(`已切换到 ${formatDateCN(v)} ${weekdayCN(v)}`, 'ok');
+  };
+
   const commitText = () => {
     const v = parseISO(text);
     if (!v) { setText(value); return; }
-    onChange(v);
+    requestChange(v);
   };
 
   const weekHeaders = ['一', '二', '三', '四', '五', '六', '日'];
@@ -199,11 +222,18 @@ export function DatePicker({
       </div>
 
       <div className="date-calendar-footer">
-        <button
-          type="button"
-          className="cal-today-btn"
-          onClick={() => { onChange(todayISO()); setShowCalendar(false); }}
-        >回到今天</button>
+        <span style={{ display: 'inline-flex', gap: 6 }}>
+          <button
+            type="button"
+            className="cal-today-btn"
+            onClick={() => { requestChange(addDaysISO(todayISO(), -1)); setShowCalendar(false); }}
+          >昨天</button>
+          <button
+            type="button"
+            className="cal-today-btn"
+            onClick={() => { requestChange(todayISO()); setShowCalendar(false); }}
+          >回到今天</button>
+        </span>
         <span className="cal-legend"><i className="cal-legend-dot" /> 有登记</span>
       </div>
 
@@ -247,7 +277,7 @@ export function DatePicker({
           // 一填完整就生效：不等 blur，避免「刚输完日期就去点新建登记」时
           // blur 触发的重渲染把这次点击吞掉。
           const iso = parseISO(v);
-          if (iso) onChange(iso);
+          if (iso) requestChange(iso);
         }}
         onBlur={commitText}
         onFocus={() => setShowCalendar(true)}

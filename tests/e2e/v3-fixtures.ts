@@ -120,12 +120,25 @@ export async function typeCell(page: Page, no: number, keys: string[]): Promise<
 }
 
 export async function setDate(page: Page, iso: string): Promise<void> {
-  const box = page.getByLabel('日期');
+  const box = page.locator('input[aria-label="日期"]');
   await box.fill(iso);
   await box.blur();
-  const btn = page.getByRole('button', { name: '仍要切换日期' });
-  await Promise.race([btn.waitFor({ state: 'visible' }), page.waitForTimeout(300)]).catch(() => undefined);
-  if (await btn.isVisible().catch(() => false)) await btn.click();
+  const switchBtn = page.getByRole('button', { name: '仍要切换日期' });
+  const futureBtn = page.getByRole('button', { name: '仍要使用该日期' });
+  const modal = page.locator('.modal');
+  // 可能先弹「先点更新修改」，确认后再弹「未来日期」；最多处理两层
+  for (let i = 0; i < 2; i++) {
+    await modal.waitFor({ state: 'visible', timeout: 800 }).catch(() => undefined);
+    if (await switchBtn.isVisible().catch(() => false)) {
+      await switchBtn.click();
+      continue;
+    }
+    if (await futureBtn.isVisible().catch(() => false)) {
+      await futureBtn.click();
+      continue;
+    }
+    break;
+  }
 }
 
 /** 等海报预览图生成完成（src 为 blob，alt 与目标一致） */
